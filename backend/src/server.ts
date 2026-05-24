@@ -18,12 +18,16 @@ app.use('*', async (c, next) => {
 
 app.use('/api/*', cors({ origin: '*' }))
 
-app.get('/api/proxy/pxweb/:language/:path+', async (c) => {
+app.get('/api/proxy/pxweb/:language/*', async (c) => {
   const language = c.req.param('language')
-  const path = c.req.param('path')
+  const rawPath = c.req.path
+  const path = rawPath.split('/').slice(5).join('/')
   const queryParams = new URLSearchParams(c.req.query() as Record<string, string>)
   const queryString = queryParams.toString()
   const cacheKey = `pxweb:GET:${language}:${path}:${queryString}`
+
+  console.log('[proxy][GET] incoming:', c.req.method, c.req.path)
+  console.log('[proxy][GET] language=', language, 'path=', path)
 
   const cached = getCache<any>(cacheKey)
   if (cached !== undefined) {
@@ -31,9 +35,11 @@ app.get('/api/proxy/pxweb/:language/:path+', async (c) => {
   }
 
   const url = `https://pxdata.stat.fi/PxWeb/api/v1/${language}/${path}${queryString ? `?${queryString}` : ''}`
+  console.log('[proxy][GET] upstream url=', url)
 
   const result = await queue.add(async () => {
     const upstream = await fetch(url, { method: 'GET' })
+    console.log('[proxy][GET] upstream status=', upstream.status)
     if (!upstream.ok) {
       return { error: `Upstream request failed: ${upstream.status} ${upstream.statusText}` }
     }
@@ -48,13 +54,17 @@ app.get('/api/proxy/pxweb/:language/:path+', async (c) => {
   return c.json(result, { headers: { 'X-Cache': 'MISS' } })
 })
 
-app.post('/api/proxy/pxweb/:language/:path+', async (c) => {
+app.post('/api/proxy/pxweb/:language/*', async (c) => {
   const language = c.req.param('language')
-  const path = c.req.param('path')
+  const rawPath = c.req.path
+  const path = rawPath.split('/').slice(5).join('/')
   const bodyText = await c.req.text()
   const requestBody = bodyText ? JSON.parse(bodyText) : {}
   const hash = createHash('sha256').update(bodyText).digest('hex')
   const cacheKey = `pxweb:POST:${language}:${path}:${hash}`
+
+  console.log('[proxy][POST] incoming:', c.req.method, c.req.path)
+  console.log('[proxy][POST] language=', language, 'path=', path)
 
   const cached = getCache<any>(cacheKey)
   if (cached !== undefined) {
@@ -62,6 +72,7 @@ app.post('/api/proxy/pxweb/:language/:path+', async (c) => {
   }
 
   const url = `https://pxdata.stat.fi/PxWeb/api/v1/${language}/${path}`
+  console.log('[proxy][POST] upstream url=', url)
 
   const result = await queue.add(async () => {
     const upstream = await fetch(url, {
@@ -69,6 +80,7 @@ app.post('/api/proxy/pxweb/:language/:path+', async (c) => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(requestBody)
     })
+    console.log('[proxy][POST] upstream status=', upstream.status)
     if (!upstream.ok) {
       return { error: `Upstream request failed: ${upstream.status} ${upstream.statusText}` }
     }

@@ -88,7 +88,11 @@ export function normalizePxWeb(raw: unknown, datasetId: string): Dataset {
 
 export async function fetchDataset(params: QueryParams): Promise<Dataset> {
   const language = params.language ?? 'fi'
-  const url = `/api/proxy/pxweb/${encodeURIComponent(language)}/${encodeURIComponent(params.datasetId)}`
+  const encodedPath = params.datasetId
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/')
+  const url = `/api/proxy/pxweb/${encodeURIComponent(language)}/${encodedPath}`
   const body = buildPxWebQuery(params.dimensionFilters)
 
   const response = await fetch(url, {
