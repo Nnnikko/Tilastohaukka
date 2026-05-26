@@ -1,17 +1,12 @@
-import React from 'react'
-import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, ColumnDef, flexRender } from '@tanstack/react-table'
-import { Dataset, Observation } from '../adapters/types'
+import React, { useMemo } from 'react'
+import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, ColumnDef, CellContext, flexRender } from '@tanstack/react-table'
+import { Dataset } from '../adapters/types'
 
 interface DataTableProps {
   data: Dataset | undefined
   isLoading: boolean
   isError: boolean
   error: Error | null
-}
-
-function getValueLabel(dataset: Dataset, dimensionId: string, code: string) {
-  const dimension = dataset.dimensions.find((d) => d.id === dimensionId)
-  return dimension?.values.find((value) => value.code === code)?.label ?? code
 }
 
 export default function DataTable({ data, isLoading, isError, error }: DataTableProps) {
@@ -27,30 +22,52 @@ export default function DataTable({ data, isLoading, isError, error }: DataTable
     return <div>Ei dataa</div>
   }
 
-  const rows = data.observations.map((observation, index) => ({
-    id: index,
-    ...observation.coords,
-    value: observation.value
-  }))
+  const labelMaps = useMemo(() => {
+    const map: Record<string, Record<string, string>> = {}
+    data.dimensions.forEach((dimension) => {
+      map[dimension.id] = dimension.values.reduce((acc, value) => {
+        acc[value.code] = value.label
+        return acc
+      }, {} as Record<string, string>)
+    })
+    return map
+  }, [data.dimensions])
 
-  const columns: ColumnDef<typeof rows[number]>[] = [
-    ...data.dimensions.map((dimension) => ({
-      accessorKey: dimension.id,
-      header: dimension.label,
-      cell: ({ getValue }) => {
-        const code = String(getValue())
-        return getValueLabel(data, dimension.id, code)
+  const rows = useMemo(
+    () =>
+      data.observations.map((observation, index) => {
+        const coords: Record<string, string | number | null> = {}
+        Object.entries(observation.coords).forEach(([dimensionId, code]) => {
+          coords[dimensionId] = labelMaps[dimensionId]?.[code] ?? code
+        })
+
+        return {
+          id: index,
+          ...coords,
+          value: observation.value
+        }
+      }),
+    [data.observations, labelMaps]
+  )
+
+  const columns: ColumnDef<typeof rows[number]>[] = useMemo(
+    () => [
+      ...data.dimensions.map((dimension) => ({
+        accessorKey: dimension.id,
+        header: dimension.label,
+        cell: ({ getValue }: CellContext<typeof rows[number], unknown>) => String(getValue())
+      })),
+      {
+        accessorKey: 'value',
+        header: 'Arvo',
+        cell: ({ getValue }: CellContext<typeof rows[number], unknown>) => {
+          const value = getValue() as number | null
+          return value === null || value === undefined ? '–' : String(value)
+        }
       }
-    })),
-    {
-      accessorKey: 'value',
-      header: 'Arvo',
-      cell: ({ getValue }) => {
-        const value = getValue() as number | null
-        return value === null || value === undefined ? '–' : String(value)
-      }
-    }
-  ]
+    ],
+    [data.dimensions]
+  )
 
   const table = useReactTable({
     data: rows,
